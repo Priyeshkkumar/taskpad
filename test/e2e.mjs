@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // End-to-end checks:
-//   chat app (this test) --stdio--> connector --HTTP--> Taskpad (headless) ; CLI switches tools
+//   MCP client (this test) --HTTP + SSE--> Taskpad (headless) ; CLI switches tools
+// The stdio connector that Claude and ChatGPT use lives in the taskpad-plugin repo and has
+// its own tests there.
 // Uses a temporary data folder and a random port, so your real tasks are never touched.
 // If Electron is installed, also starts the real app once (hidden window) as a smoke test.
 import { spawn, spawnSync } from 'node:child_process';
@@ -12,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'taskpad-test-'));
-const env = { ...process.env, TASKPAD_DATA_DIR: dataDir, TASKPAD_PORT: '0', TASKPAD_CONNECTOR_RETRY_MS: '200' };
+const env = { ...process.env, TASKPAD_DATA_DIR: dataDir, TASKPAD_PORT: '0' };
 const discoveryFile = path.join(dataDir, 'app.json');
 
 let passed = 0;
@@ -64,43 +66,54 @@ function rawRequest(info, { method = 'POST', headers = {}, body } = {}) {
   });
 }
 
-// --------------------------------------------------------- the connector ---
-function startConnector() {
-  const proc = spawn(process.execPath, [path.join(ROOT, 'connector', 'connector.js')], { env, stdio: ['pipe', 'pipe', 'pipe'] });
-  proc.stderr.on('data', () => {});
-  const pending = new Map();
-  const notes = [];
-  let buf = '';
+// ------------------------------------------------------ an MCP HTTP client ---
+// Talks to the app the way the connector does: POST /mcp for requests, and a GET /mcp
+// event stream for notifications. Re-reads app.json, so it follows the app across restarts.
+function startClient() {
   let nextId = 1;
-  proc.stdout.on('data', (chunk) => {
-    buf += chunk;
-    let nl;
-    while ((nl = buf.indexOf('\n')) !== -1) {
-      const msg = JSON.parse(buf.slice(0, nl));
-      buf = buf.slice(nl + 1);
-      if (msg.id !== undefined && pending.has(msg.id)) {
-        pending.get(msg.id)(msg);
-        pending.delete(msg.id);
-      } else if (msg.method) notes.push(msg.method);
-    }
-  });
+  let changes = 0;
+  let stream = null;
+  const app = () => JSON.parse(fs.readFileSync(discoveryFile, 'utf8'));
+
   const request = (method, params) =>
-    new Promise((resolve) => {
-      const id = nextId++;
-      pending.set(id, resolve);
-      proc.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+    new Promise((resolve, reject) => {
+      const { url, token } = app();
+      const body = JSON.stringify({ jsonrpc: '2.0', id: nextId++, method, params });
+      const req = http.request(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } }, (res) => {
+        let text = '';
+        res.on('data', (c) => (text += c));
+        res.on('end', () => resolve(JSON.parse(text)));
+      });
+      req.on('error', reject);
+      req.end(body);
     });
-  const notify = (method) => proc.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method })}\n`);
+
+  function listen() {
+    const { url, token } = app();
+    return new Promise((resolve, reject) => {
+      const req = http.get(url, { headers: { Accept: 'text/event-stream', Authorization: `Bearer ${token}` } }, (res) => {
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          if (chunk.includes('notifications/tools/list_changed')) changes++;
+        });
+        resolve();
+      });
+      req.on('error', () => {});
+      stream = req;
+      req.on('timeout', reject);
+    });
+  }
+
   const call = async (name, args = {}) => {
     const res = await request('tools/call', { name, arguments: args });
     return { isError: res.result.isError, data: JSON.parse(res.result.content[0].text) };
   };
   const toolNames = async () => (await request('tools/list')).result.tools.map((t) => t.name).sort();
   const waitForListChanged = async (what) => {
-    const before = notes.filter((n) => n === 'notifications/tools/list_changed').length;
-    return { wait: () => until(() => notes.filter((n) => n === 'notifications/tools/list_changed').length > before, `list_changed (${what})`) };
+    const before = changes;
+    return { wait: () => until(() => changes > before, `list_changed (${what})`) };
   };
-  return { proc, request, notify, call, toolNames, waitForListChanged };
+  return { request, listen, call, toolNames, waitForListChanged, close: () => stream && stream.destroy() };
 }
 
 function cli(...args) {
@@ -121,10 +134,10 @@ async function main() {
   check((await rawRequest(info, { headers: { ...auth, Origin: 'https://evil.example' }, body: init })) === 403, 'request from a web page (Origin) -> 403');
   check((await rawRequest(info, { headers: auth, body: init })) === 200, 'token + loopback host -> 200');
 
-  const c = startConnector();
+  const c = startClient();
   const initRes = await c.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e' } });
-  c.notify('notifications/initialized');
-  check(initRes.result.capabilities.tools.listChanged === true, 'connector advertises tools.listChanged');
+  check(initRes.result.capabilities.tools.listChanged === true, 'app advertises tools.listChanged');
+  await c.listen();
 
   const defaults = await c.toolNames();
   check(defaults.length === 8 && !defaults.includes('clear_completed'), 'default tools: 8 on, clear_completed off');
@@ -150,7 +163,7 @@ async function main() {
   const off = cli('tools', 'disable', 'delete_task');
   check(off.status === 0 && /delete_task\s+cleanup\s+off/.test(off.stdout), 'CLI disables a tool');
   await changed.wait();
-  check(!(await c.toolNames()).includes('delete_task'), 'connector relays list_changed; tool is gone');
+  check(!(await c.toolNames()).includes('delete_task'), 'app sends list_changed over its event stream; tool is gone');
   const refused = await c.call('delete_task', { id: 2 });
   check(refused.isError && /taskpad tools enable delete_task/.test(refused.data.error), 'switched-off tool refuses to run');
 
@@ -165,28 +178,14 @@ async function main() {
   check(cli('tools', 'reset').status === 0 && JSON.parse(fs.readFileSync(path.join(dataDir, 'config.json'), 'utf8')).tools && true, 'CLI reset');
 
   // app stops and starts again
-  changed = await c.waitForListChanged('app stopped');
+  c.close();
   await stopApp();
   check(!fs.existsSync(discoveryFile), 'app removes app.json when it stops');
-  await changed.wait();
-  check((await c.toolNames()).join() === 'get_app_status', 'app down -> connector offers only get_app_status');
-  check((await c.call('get_app_status')).data.appRunning === false, 'get_app_status says the app is not running');
-  changed = await c.waitForListChanged('app restarted');
-  await startApp();
-  await changed.wait();
-  check((await c.toolNames()).length === 8, 'app back (new port and token) -> tools return');
+  const again = await startApp();
+  check(again.token !== info.token, 'restart makes a new token');
   const status = await c.call('get_app_status');
-  check(status.data.appRunning === true && status.data.tasks.total === 1, 'state survived the restart');
-
-  c.proc.kill();
+  check(status.data.appRunning === true && status.data.tasks.total === 1 && status.data.enabledTools.length === 8, 'state and default switches survive the restart');
   await stopApp();
-
-  // plugin copies match their sources
-  const same = (x, y) => fs.readFileSync(path.join(ROOT, x), 'utf8') === fs.readFileSync(path.join(ROOT, y), 'utf8');
-  check(
-    ['claude', 'chatgpt'].every((t) => same('connector/connector.js', `plugins/${t}/connector.js`) && same('plugins/skill.md', `plugins/${t}/skills/taskpad/SKILL.md`)),
-    'plugin folders are in sync (run npm run build if not)',
-  );
 
   // real Electron app, hidden window
   const electronBin = path.join(ROOT, 'node_modules', '.bin', 'electron');
