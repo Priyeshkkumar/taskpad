@@ -8,6 +8,7 @@
     "taskpad": "cli/taskpad.js"
   },
   "scripts": {
+    "prestart": "node scripts/check-electron.js",
     "start": "electron .",
     "headless": "node app/headless.js",
     "tools": "node cli/taskpad.js tools",

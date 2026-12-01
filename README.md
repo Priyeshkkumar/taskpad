@@ -16,13 +16,15 @@ Taskpad app  ── window: tasks, theme, messages, tool switches
 
 ## Run it
 
-You need Node 22.12 or newer to install Electron. There is a `.nvmrc`, so with nvm run `nvm use`.
+Installing and the first start need Node 22.12 or newer, because Electron downloads its binary the first time it runs. There is a `.nvmrc`, so with nvm:
 
 ```bash
+nvm use              # Node 24 from .nvmrc
 npm install
 npm start            # opens the window and starts the MCP server on 127.0.0.1:8795
 ```
 
+- **Older Node.** After the first start, `npm start` also works on older Node versions. If you start with an older Node before Electron is downloaded, `npm start` says to run `nvm use` instead of failing with `ERR_REQUIRE_ESM`.
 - **Port.** Set it with `TASKPAD_PORT`; `0` picks any free port. Connectors find the app through `~/.taskpad/app.json`, so the port can change.
 - **Token.** A new random token is made on every start.
 - **Closing the window (macOS).** The app keeps running, like other Mac apps. Quit it with Cmd+Q.
