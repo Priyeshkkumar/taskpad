@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const { DISCOVERY_FILE, writeJsonAtomic, log } = require('./paths');
+const { identify } = require('./activity');
 
 const HOST = '127.0.0.1';
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -99,7 +100,7 @@ function startServer({ mcp, toggles, port = 8795, onClients = () => {} }) {
       return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
     }
     if (Array.isArray(msg)) return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Batches are not supported' } });
-    const response = await mcp.handleMessage(msg);
+    const response = await mcp.handleMessage(msg, identify(req.headers));
     return response ? send(res, 200, response) : send(res, 202);
   }
 

@@ -8,13 +8,15 @@ const { ToggleWatcher } = require('./core/toggles');
 const { createMcp } = require('./core/mcp');
 const { startServer } = require('./core/server');
 const { log } = require('./core/paths');
+const { Activity } = require('./core/activity');
 
 async function main() {
   const store = new Store();
   const toggles = new ToggleWatcher();
   toggles.start();
   store.on('toast', (t) => log(`message (${t.kind}): ${t.message}`));
-  const mcp = createMcp({ store, toggles, appInfo: () => ({ windowOpen: false, headless: true }) });
+  const activity = new Activity();
+  const mcp = createMcp({ store, toggles, activity, appInfo: () => ({ windowOpen: false, headless: true }) });
   const port = Number(process.env.TASKPAD_PORT ?? 8795);
   const server = await startServer({ mcp, toggles, port });
   const shutdown = () => {

@@ -2,7 +2,7 @@
 /* global taskpad */
 
 const $ = (sel) => document.querySelector(sel);
-let state = { tasks: [], theme: 'system', tools: [], server: null };
+let state = { tasks: [], theme: 'system', tools: [], activity: [], server: null };
 let filter = 'all';
 let toastTimer = null;
 
@@ -64,6 +64,21 @@ function renderTools() {
   $('#tools-panel summary').textContent = `MCP tools (${on}/${state.tools.length} on)`;
 }
 
+function renderActivity() {
+  const items = state.activity || [];
+  $('#activity').replaceChildren(
+    ...items.map((e) =>
+      el('li', { className: e.ok ? '' : 'failed', title: e.error || e.client }, [
+        el('span', { className: 'when', textContent: new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) }),
+        el('span', { className: 'app', textContent: e.app }),
+        el('code', { textContent: e.kind === 'prompt' ? `/${e.name}` : e.name }),
+        el('span', { className: 'ms', textContent: e.ok ? `${e.ms} ms` : 'error' }),
+      ]),
+    ),
+  );
+  $('#activity-panel summary').textContent = items.length ? `Activity (last: ${items[0].app} → ${items[0].name})` : 'Activity (no calls yet)';
+}
+
 function render() {
   document.documentElement.dataset.theme = state.theme;
   $('#theme').value = state.theme;
@@ -79,6 +94,7 @@ function render() {
   }
   renderList();
   renderTools();
+  renderActivity();
 }
 
 function showToast({ message, kind = 'info' }) {

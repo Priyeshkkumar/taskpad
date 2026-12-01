@@ -52,6 +52,27 @@ The server also offers MCP prompts: `add`, `list`, `done`, `edit`, `remove`, `cl
 - **Arguments.** Each prompt takes one free-text argument, because Claude Code splits command arguments on spaces.
 - **Where they appear.** Claude Code shows them as slash commands, Claude Desktop under **+**. ChatGPT doesn't request MCP prompts yet.
 
+## Activity log: who called what
+
+Every tool and prompt call is logged with the chat app that made it. The plugin's connector learns the app's name from its MCP `initialize` (`clientInfo`) and sends it as `X-Taskpad-Client` with each request. Clients that connect over HTTP directly are named by their User-Agent.
+
+```bash
+npm run logs                 # last 20 calls
+npm run logs -- -n 100 -f    # last 100, then keep following
+```
+
+```
+12/2/2026, 1:08:04 AM  Claude Code     add_task               ok 2 ms   [claude-code 2.1.333, via connector]
+```
+
+| Where | What |
+|---|---|
+| `~/.taskpad/activity.log` | One JSON line per call: time, app, raw client name, tool or prompt, ok or error with its reason, duration. Rotated to `activity.log.1` at 1 MB |
+| App window → **Activity** | The last 10 calls |
+| App stderr | `Claude Code → tool add_task (ok, 2 ms)` |
+
+The known client names map to `Claude Desktop` (`claude-ai`), `Claude Code`, `Claude Cowork` and `ChatGPT` (`codex…`). Any other name is shown as sent. Arguments aren't logged, so task titles stay out of the log.
+
 ## Switch tools on and off
 
 From the terminal (or open **MCP tools** at the bottom of the window):
@@ -104,6 +125,7 @@ app/core/                 plain Node, no Electron: store, toggles, MCP tools, HT
 app/headless.js           the MCP server without a window (tests, quick tries)
 cli/taskpad.js            taskpad tools list|enable|disable|reset
 app/core/prompts.js       MCP prompts (listed by tool switches, built with live tasks)
+app/core/activity.js      activity log: which client called which tool
 test/e2e.mjs              end-to-end checks (HTTP + SSE, guards, prompts, CLI switches, restart, Electron smoke)
 ```
 

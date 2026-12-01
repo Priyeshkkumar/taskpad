@@ -7,7 +7,7 @@ const { BY_NAME } = require('./toggles');
 const prompts = require('./prompts');
 const { log } = require('./paths');
 
-const SERVER_INFO = { name: 'taskpad', title: 'Taskpad', version: '1.1.0' };
+const SERVER_INFO = { name: 'taskpad', title: 'Taskpad', version: '1.2.0' };
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const INSTRUCTIONS =
   "These tools control the Taskpad desktop app on the user's computer: a to-do list shown in its window. " +
@@ -205,18 +205,45 @@ function toolResult(data, isError) {
   return result;
 }
 
-// store: Store; toggles: ToggleWatcher; appInfo: () => ({windowOpen, ...})
-function createMcp({ store, toggles, appInfo = () => ({ windowOpen: false }) }) {
+// store: Store; toggles: ToggleWatcher; appInfo: () => ({windowOpen, ...});
+// activity: Activity (optional) records which client called which tool or prompt.
+function createMcp({ store, toggles, activity = null, appInfo = () => ({ windowOpen: false }) }) {
   const tools = defineTools(store, appInfo);
   const byName = new Map(tools.map((t) => [t.name, t]));
   for (const t of tools) if (!BY_NAME.has(t.name)) throw new Error(`tool ${t.name} missing from the toggles catalog`);
 
   const publicTool = (t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: { title: t.title, ...t.annotations } });
 
-  async function callTool(params) {
+  // Runs fn and records the call (client, name, ok, time) in the activity log.
+  async function recorded(client, kind, name, fn) {
+    const start = Date.now();
+    try {
+      const result = await fn();
+      const failed = result && result.isError === true;
+      let error;
+      if (failed) {
+        try {
+          error = JSON.parse(result.content[0].text).error;
+        } catch {
+          error = 'failed';
+        }
+      }
+      if (activity) activity.record({ client, kind, name, ok: !failed, ms: Date.now() - start, error });
+      return result;
+    } catch (err) {
+      if (activity) activity.record({ client, kind, name, ok: false, ms: Date.now() - start, error: err.message });
+      throw err;
+    }
+  }
+
+  async function callTool(params, client) {
     if (!isPlainObject(params) || typeof params.name !== 'string') throw rpcError(-32602, 'tools/call needs a tool name.');
     const tool = byName.get(params.name);
     if (!tool) throw rpcError(-32602, `Unknown tool: ${params.name.slice(0, 100)}`);
+    return recorded(client, 'tool', tool.name, () => runTool(tool, params));
+  }
+
+  async function runTool(tool, params) {
     toggles.check();
     if (!toggles.enabled.has(tool.name)) {
       return toolResult({ error: `${tool.title} is switched off in Taskpad. The user can turn it on in the app's Tools panel or with: taskpad tools enable ${tool.name}` }, true);
@@ -232,12 +259,12 @@ function createMcp({ store, toggles, appInfo = () => ({ windowOpen: false }) }) 
     }
   }
 
-  async function dispatch(method, params) {
+  async function dispatch(method, params, client) {
     switch (method) {
       case 'initialize': {
         const requested = isPlainObject(params) ? params.protocolVersion : undefined;
-        const client = isPlainObject(params) && isPlainObject(params.clientInfo) ? String(params.clientInfo.name).slice(0, 100) : 'unknown';
-        log(`initialize from ${client}`);
+        const name = isPlainObject(params) && isPlainObject(params.clientInfo) ? String(params.clientInfo.name).slice(0, 100) : 'unknown';
+        log(`initialize from ${name}${client ? ` (${client.app}, via ${client.via})` : ''}`);
         return {
           protocolVersion: PROTOCOL_VERSIONS.includes(requested) ? requested : PROTOCOL_VERSIONS[0],
           capabilities: { tools: { listChanged: true }, prompts: { listChanged: true } },
@@ -251,20 +278,21 @@ function createMcp({ store, toggles, appInfo = () => ({ windowOpen: false }) }) 
         toggles.check();
         return { tools: tools.filter((t) => toggles.enabled.has(t.name)).map(publicTool) };
       case 'tools/call':
-        return callTool(params);
+        return callTool(params, client);
       case 'prompts/list':
         toggles.check();
         return { prompts: prompts.listPrompts(toggles.enabled) };
       case 'prompts/get':
         toggles.check();
-        return prompts.getPrompt(params, toggles.enabled, store);
+        return recorded(client, 'prompt', isPlainObject(params) ? String(params.name).slice(0, 64) : '?', () => prompts.getPrompt(params, toggles.enabled, store));
       default:
         throw rpcError(-32601, `Method not found: ${String(method).slice(0, 100)}`);
     }
   }
 
   // One parsed JSON-RPC message in; the response out, or null for notifications.
-  async function handleMessage(msg) {
+  // client: from activity.identify(request headers), for the activity log.
+  async function handleMessage(msg, client) {
     const hasId = isPlainObject(msg) && (typeof msg.id === 'string' || typeof msg.id === 'number');
     if (!isPlainObject(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
       if (isPlainObject(msg) && msg.jsonrpc === '2.0' && ('result' in msg || 'error' in msg)) return null;
@@ -272,7 +300,7 @@ function createMcp({ store, toggles, appInfo = () => ({ windowOpen: false }) }) 
     }
     if (!hasId) return null;
     try {
-      return { jsonrpc: '2.0', id: msg.id, result: await dispatch(msg.method, msg.params) };
+      return { jsonrpc: '2.0', id: msg.id, result: await dispatch(msg.method, msg.params, client) };
     } catch (err) {
       if (err.rpc) return { jsonrpc: '2.0', id: msg.id, error: err.rpc };
       log(`Unexpected error in ${msg.method}: ${err.message}`);

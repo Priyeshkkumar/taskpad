@@ -80,7 +80,7 @@ function startClient() {
     new Promise((resolve, reject) => {
       const { url, token } = app();
       const body = JSON.stringify({ jsonrpc: '2.0', id: nextId++, method, params });
-      const req = http.request(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } }, (res) => {
+      const req = http.request(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-Taskpad-Client': 'claude-code 2.1.300' } }, (res) => {
         let text = '';
         res.on('data', (c) => (text += c));
         res.on('end', () => resolve(JSON.parse(text)));
@@ -155,6 +155,9 @@ async function main() {
   check(!a.isError && a.data.added.id === 1 && b.data.added.id === 2, 'add_task adds tasks with ids');
   const saved = JSON.parse(fs.readFileSync(path.join(dataDir, 'tasks.json'), 'utf8'));
   check(saved.tasks.length === 2 && saved.tasks[0].priority === 'high', 'tasks are saved to tasks.json');
+  const activityLines = () => fs.readFileSync(path.join(dataDir, 'activity.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const lastAdd = activityLines().filter((e) => e.name === 'add_task').at(-1);
+  check(lastAdd && lastAdd.app === 'Claude Code' && lastAdd.client === 'claude-code 2.1.300' && lastAdd.via === 'connector' && lastAdd.ok === true, 'activity.log records the tool and the chat app that called it');
   check((await c.call('complete_task', { id: 1 })).data.task.done === true, 'complete_task marks done');
   check((await c.call('update_task', { id: 2, priority: 'low' })).data.task.priority === 'low', 'update_task edits');
   const open = await c.call('list_tasks', { status: 'open' });
@@ -182,6 +185,10 @@ async function main() {
   check(!(await c.toolNames()).includes('delete_task'), 'app sends list_changed over its event stream; tool is gone');
   const refused = await c.call('delete_task', { id: 2 });
   check(refused.isError && /taskpad tools enable delete_task/.test(refused.data.error), 'switched-off tool refuses to run');
+  const lastRefused = activityLines().at(-1);
+  check(lastRefused.name === 'delete_task' && lastRefused.ok === false && /switched off/.test(lastRefused.error), 'refused calls are logged as errors with the reason');
+  const shown = cli('logs', '-n', '3');
+  check(shown.status === 0 && /Claude Code\s+delete_task\s+ERROR/.test(shown.stdout), 'taskpad logs prints app, tool and result');
   await until(() => c.promptChangeCount() > promptsBefore, 'prompts/list_changed');
   check(!(await c.promptNames()).includes('remove'), 'switching off delete_task sends prompts/list_changed and hides the remove prompt');
   check(/switched off in Taskpad/.test((await c.promptText('remove', { task: '#2' })).text || ''), 'a stale remove prompt explains that its tool is off');

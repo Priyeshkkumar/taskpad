@@ -10,8 +10,12 @@ const { ToggleWatcher, describe, setTools } = require('./core/toggles');
 const { createMcp } = require('./core/mcp');
 const { startServer } = require('./core/server');
 const { log } = require('./core/paths');
+const { Activity } = require('./core/activity');
 
 const SMOKE = process.env.TASKPAD_SMOKE === '1'; // used by the tests: start, render, quit
+// A smoke run gets its own Electron profile, so it never collides with (or quits because of)
+// a Taskpad the user already has open.
+if (SMOKE) app.setPath('userData', require('fs').mkdtempSync(path.join(require('os').tmpdir(), 'taskpad-smoke-')));
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -20,12 +24,13 @@ if (!app.requestSingleInstanceLock()) {
   let server = null;
   let clients = 0;
   const store = new Store();
+  const activity = new Activity();
   const toggles = new ToggleWatcher();
 
   const push = (channel, payload) => {
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
   };
-  const state = () => ({ ...store.snapshot(), tools: describe(), server: server ? { url: server.url, clients } : null });
+  const state = () => ({ ...store.snapshot(), tools: describe(), activity: activity.recent.slice(0, 10), server: server ? { url: server.url, clients } : null });
   const pushState = () => push('state', state());
 
   store.on('change', (snap) => {
@@ -37,6 +42,7 @@ if (!app.requestSingleInstanceLock()) {
     if (win && !win.isDestroyed() && !win.isVisible()) win.showInactive();
   });
   toggles.on('change', pushState);
+  activity.on('entry', pushState);
 
   function createWindow() {
     win = new BrowserWindow({
@@ -103,7 +109,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     nativeTheme.themeSource = store.theme;
     toggles.start();
-    const mcp = createMcp({ store, toggles, appInfo: () => ({ windowOpen: Boolean(win && !win.isDestroyed() && win.isVisible()) }) });
+    const mcp = createMcp({ store, toggles, activity, appInfo: () => ({ windowOpen: Boolean(win && !win.isDestroyed() && win.isVisible()) }) });
     try {
       server = await startServer({
         mcp,

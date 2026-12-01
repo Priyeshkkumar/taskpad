@@ -46,6 +46,11 @@
 
   <footer>
     <button id="clear" class="link">Clear completed</button>
+    <details id="activity-panel">
+      <summary>Activity</summary>
+      <p class="hint">Which chat app called which tool. Full log: <code>taskpad logs</code>.</p>
+      <ol id="activity"></ol>
+    </details>
     <details id="tools-panel">
       <summary>MCP tools</summary>
       <p class="hint">Switch tools off to hide them from Claude and ChatGPT. Same as <code>taskpad tools disable NAME</code>.</p>
