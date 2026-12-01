@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Taskpad</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Taskpad</h1>
+    <div class="meta">
+      <span id="server" class="pill" title="MCP server">MCP: starting…</span>
+      <select id="theme" aria-label="Theme">
+        <option value="system">System</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </div>
+  </header>
+
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+
+  <form id="add">
+    <input id="title" placeholder="Add a task…" maxlength="200" autocomplete="off" required>
+    <select id="priority" aria-label="Priority">
+      <option value="normal">Normal</option>
+      <option value="high">High</option>
+      <option value="low">Low</option>
+    </select>
+    <button type="submit">Add</button>
+  </form>
+
+  <nav id="filters">
+    <button data-filter="all" class="active">All</button>
+    <button data-filter="open">Open</button>
+    <button data-filter="done">Done</button>
+    <span id="counts"></span>
+  </nav>
+
+  <main>
+    <ul id="list"></ul>
+    <p id="empty" hidden>Nothing here yet. Add a task, or ask Claude or ChatGPT to.</p>
+  </main>
+
+  <footer>
+    <button id="clear" class="link">Clear completed</button>
+    <details id="tools-panel">
+      <summary>MCP tools</summary>
+      <p class="hint">Switch tools off to hide them from Claude and ChatGPT. Same as <code>taskpad tools disable NAME</code>.</p>
+      <div id="tools"></div>
+    </details>
+  </footer>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

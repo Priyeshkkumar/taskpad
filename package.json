@@ -1,0 +1,21 @@
+{
+  "name": "taskpad",
+  "version": "1.0.0",
+  "description": "A tiny desktop to-do board that Claude and ChatGPT can drive through a local MCP server",
+  "private": true,
+  "main": "app/main.js",
+  "bin": { "taskpad": "cli/taskpad.js" },
+  "scripts": {
+    "start": "electron .",
+    "headless": "node app/headless.js",
+    "tools": "node cli/taskpad.js tools",
+    "test": "node test/e2e.mjs",
+    "build": "node scripts/build.mjs",
+    "install-chatgpt": "node scripts/install-chatgpt.mjs"
+  },
+  "engines": { "node": ">=22.12" },
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "45.4.1"
+  }
+}

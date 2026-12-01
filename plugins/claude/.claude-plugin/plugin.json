@@ -1,0 +1,9 @@
+{
+  "name": "taskpad-skills",
+  "displayName": "Taskpad",
+  "version": "1.0.0",
+  "description": "Manage the to-do list in the Taskpad desktop app from Claude. The tools come from the app through the Taskpad extension (Claude Desktop) or this plugin's connector (Claude Code).",
+  "author": { "name": "Priyesh" },
+  "license": "MIT",
+  "keywords": ["tasks", "to-do", "local", "desktop app"]
+}

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "taskpad",
+  "version": "1.0.0",
+  "description": "Manage the to-do list in the Taskpad desktop app on this computer.",
+  "author": { "name": "Priyesh" },
+  "license": "MIT",
+  "keywords": ["tasks", "to-do", "local", "desktop app"],
+  "extensions": {
+    "com.openai": {
+      "interface": { "displayName": "Taskpad", "category": "Productivity" }
+    }
+  }
+}
