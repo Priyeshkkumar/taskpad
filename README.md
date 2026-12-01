@@ -43,6 +43,15 @@ npm start            # opens the window and starts the MCP server on 127.0.0.1:8
 | `set_theme` | ui | on | system / light / dark |
 | `show_message` | ui | on | Banner in the window for a few seconds |
 
+## Prompts (dynamic commands)
+
+The server also offers MCP prompts: `add`, `list`, `done`, `edit`, `remove`, `clear-done` and `review` (in `app/core/prompts.js`).
+
+- **Listing.** A prompt is listed only while the tools it needs are on, so `remove` disappears when `delete_task` is off. The app sends `prompts/list_changed` when that set changes.
+- **Content.** The prompt text is built when it's picked and includes the current tasks.
+- **Arguments.** Each prompt takes one free-text argument, because Claude Code splits command arguments on spaces.
+- **Where they appear.** Claude Code shows them as slash commands, Claude Desktop under **+**. ChatGPT doesn't request MCP prompts yet.
+
 ## Switch tools on and off
 
 From the terminal (or open **MCP tools** at the bottom of the window):
@@ -94,7 +103,8 @@ app/renderer/             the window (HTML/CSS/JS, no framework)
 app/core/                 plain Node, no Electron: store, toggles, MCP tools, HTTP server
 app/headless.js           the MCP server without a window (tests, quick tries)
 cli/taskpad.js            taskpad tools list|enable|disable|reset
-test/e2e.mjs              end-to-end checks (HTTP + SSE, guards, CLI switches, restart, Electron smoke)
+app/core/prompts.js       MCP prompts (listed by tool switches, built with live tasks)
+test/e2e.mjs              end-to-end checks (HTTP + SSE, guards, prompts, CLI switches, restart, Electron smoke)
 ```
 
 ## Test

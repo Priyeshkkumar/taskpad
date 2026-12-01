@@ -72,6 +72,7 @@ function rawRequest(info, { method = 'POST', headers = {}, body } = {}) {
 function startClient() {
   let nextId = 1;
   let changes = 0;
+  let promptChanges = 0;
   let stream = null;
   const app = () => JSON.parse(fs.readFileSync(discoveryFile, 'utf8'));
 
@@ -95,6 +96,7 @@ function startClient() {
         res.setEncoding('utf8');
         res.on('data', (chunk) => {
           if (chunk.includes('notifications/tools/list_changed')) changes++;
+          if (chunk.includes('notifications/prompts/list_changed')) promptChanges++;
         });
         resolve();
       });
@@ -113,7 +115,13 @@ function startClient() {
     const before = changes;
     return { wait: () => until(() => changes > before, `list_changed (${what})`) };
   };
-  return { request, listen, call, toolNames, waitForListChanged, close: () => stream && stream.destroy() };
+  const promptNames = async () => (await request('prompts/list')).result.prompts.map((p) => p.name).sort();
+  const promptText = async (name, args) => {
+    const res = await request('prompts/get', { name, arguments: args });
+    return res.error ? { error: res.error.message } : { text: res.result.messages[0].content.text };
+  };
+  const promptChangeCount = () => promptChanges;
+  return { request, listen, call, toolNames, promptNames, promptText, promptChangeCount, waitForListChanged, close: () => stream && stream.destroy() };
 }
 
 function cli(...args) {
@@ -159,6 +167,14 @@ async function main() {
   check(badArg.isError && /Unknown argument/.test(badArg.data.error), 'unknown argument rejected');
 
   // CLI switches, applied live
+  // MCP prompts
+  check(initRes.result.capabilities.prompts.listChanged === true, 'app advertises prompts.listChanged');
+  check((await c.promptNames()).join() === 'add,done,edit,list,remove,review', 'default prompts: clear-done hidden because clear_completed is off');
+  const doneText = await c.promptText('done', { task: 'report' });
+  check(/#2 Write report \(low\)/.test(doneText.text || '') && !/Buy milk/.test(doneText.text), 'done prompt embeds the current open tasks');
+  check(/Missing argument/.test((await c.promptText('add', {})).error || ''), 'prompt with a missing required argument is rejected');
+  const promptsBefore = c.promptChangeCount();
+
   let changed = await c.waitForListChanged('disable delete_task');
   const off = cli('tools', 'disable', 'delete_task');
   check(off.status === 0 && /delete_task\s+cleanup\s+off/.test(off.stdout), 'CLI disables a tool');
@@ -166,12 +182,16 @@ async function main() {
   check(!(await c.toolNames()).includes('delete_task'), 'app sends list_changed over its event stream; tool is gone');
   const refused = await c.call('delete_task', { id: 2 });
   check(refused.isError && /taskpad tools enable delete_task/.test(refused.data.error), 'switched-off tool refuses to run');
+  await until(() => c.promptChangeCount() > promptsBefore, 'prompts/list_changed');
+  check(!(await c.promptNames()).includes('remove'), 'switching off delete_task sends prompts/list_changed and hides the remove prompt');
+  check(/switched off in Taskpad/.test((await c.promptText('remove', { task: '#2' })).text || ''), 'a stale remove prompt explains that its tool is off');
 
   changed = await c.waitForListChanged('enable cleanup');
   cli('tools', 'enable', '--group', 'cleanup');
   await changed.wait();
   const cleared = await c.call('clear_completed');
   check(!cleared.isError && cleared.data.removed === 1, 'enabling a group works; clear_completed runs');
+  check((await c.promptNames()).includes('clear-done'), 'clear-done prompt appears once clear_completed is on');
 
   check(cli('tools', 'disable', 'rm_rf').status === 1, 'CLI rejects unknown tools');
   check(cli('tools', 'disable', 'get_app_status').status === 1, 'CLI refuses to switch off core tool');

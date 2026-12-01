@@ -4,9 +4,10 @@
 
 const { StoreError, PRIORITIES, THEMES } = require('./store');
 const { BY_NAME } = require('./toggles');
+const prompts = require('./prompts');
 const { log } = require('./paths');
 
-const SERVER_INFO = { name: 'taskpad', title: 'Taskpad', version: '1.0.0' };
+const SERVER_INFO = { name: 'taskpad', title: 'Taskpad', version: '1.1.0' };
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const INSTRUCTIONS =
   "These tools control the Taskpad desktop app on the user's computer: a to-do list shown in its window. " +
@@ -239,7 +240,7 @@ function createMcp({ store, toggles, appInfo = () => ({ windowOpen: false }) }) 
         log(`initialize from ${client}`);
         return {
           protocolVersion: PROTOCOL_VERSIONS.includes(requested) ? requested : PROTOCOL_VERSIONS[0],
-          capabilities: { tools: { listChanged: true } },
+          capabilities: { tools: { listChanged: true }, prompts: { listChanged: true } },
           serverInfo: SERVER_INFO,
           instructions: INSTRUCTIONS,
         };
@@ -251,6 +252,12 @@ function createMcp({ store, toggles, appInfo = () => ({ windowOpen: false }) }) 
         return { tools: tools.filter((t) => toggles.enabled.has(t.name)).map(publicTool) };
       case 'tools/call':
         return callTool(params);
+      case 'prompts/list':
+        toggles.check();
+        return { prompts: prompts.listPrompts(toggles.enabled) };
+      case 'prompts/get':
+        toggles.check();
+        return prompts.getPrompt(params, toggles.enabled, store);
       default:
         throw rpcError(-32601, `Method not found: ${String(method).slice(0, 100)}`);
     }

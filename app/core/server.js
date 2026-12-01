@@ -1,7 +1,7 @@
 'use strict';
 // Serves the MCP server on 127.0.0.1 over Streamable HTTP: POST /mcp for requests (JSON
 // responses), GET /mcp for a server-sent-events stream that carries
-// notifications/tools/list_changed. Stateless, so connectors can reconnect freely.
+// notifications/tools/list_changed and prompts/list_changed. Stateless, so connectors can reconnect freely.
 //
 // Writes app.json ({url, token, pid}, mode 0600) so connectors can find it, and removes it
 // on stop. A new random token is made on every start.
@@ -54,7 +54,17 @@ function startServer({ mcp, toggles, port = 8795, onClients = () => {} }) {
     const event = `event: message\ndata: ${JSON.stringify(message)}\n\n`;
     for (const res of streams) res.write(event);
   };
-  const onToggle = () => broadcast({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' });
+  // A tool switch changes the tool list, and may change which prompts are listed.
+  const { promptKey } = require('./prompts');
+  let lastPrompts = promptKey(toggles.enabled);
+  const onToggle = (enabled) => {
+    broadcast({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' });
+    const key = promptKey(enabled);
+    if (key !== lastPrompts) {
+      lastPrompts = key;
+      broadcast({ jsonrpc: '2.0', method: 'notifications/prompts/list_changed' });
+    }
+  };
   toggles.on('change', onToggle);
 
   async function handle(req, res) {
